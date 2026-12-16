@@ -69,7 +69,7 @@ func TestProvider_mwaaSettings(t *testing.T) {
 		"endpoint in the configuration":                {map[string]string{"AIRFLOW_MWAA_ENVIRONMENT_NAME": "env"}, `base_endpoint = "http://127.0.0.1:1"`, `connection refused`},
 		"no region":                                    {map[string]string{"AIRFLOW_MWAA_ENVIRONMENT_NAME": "env"}, ``, `no AWS region`},
 		"region with environment from the environment": {map[string]string{"AIRFLOW_MWAA_ENVIRONMENT_NAME": "env"}, `mwaa_region = "eu-west-1"`, `credentials`},
-		"region without environment":                   {nil, `base_endpoint = "http://127.0.0.1:1"` + "\n" + `mwaa_region = "eu-west-1"`, `mwaa_region needs mwaa_environment_name`},
+		"region without environment":                   {nil, `base_endpoint = "http://127.0.0.1:1"` + "\n" + `mwaa_region = "eu-west-1"`, `mwaa_region needs\s+mwaa_environment_name`},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

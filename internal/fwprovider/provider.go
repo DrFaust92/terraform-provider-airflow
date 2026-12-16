@@ -216,7 +216,7 @@ func (p *airflowProvider) Configure(ctx context.Context, req fwprovider.Configur
 	}
 
 	if !config.MWAARegion.IsNull() {
-		resp.Diagnostics.AddAttributeError(path.Root("mwaa_region"), "mwaa_region without an MWAA environment", "mwaa_region needs mwaa_environment_name or AIRFLOW_MWAA_ENVIRONMENT_NAME.")
+		resp.Diagnostics.AddAttributeError(path.Root("mwaa_region"), "mwaa_region without an MWAA environment", "mwaa_region needs mwaa_environment_name, or AIRFLOW_MWAA_ENVIRONMENT_NAME without base_endpoint in the provider configuration.")
 		return
 	}
 
