@@ -127,7 +127,45 @@ provider "airflow" {
 
 The AWS identity needs `airflow:InvokeRestApi` on `arn:aws:airflow:REGION:ACCOUNT_ID:role/ENVIRONMENT_NAME/AIRFLOW_ROLE`, where `AIRFLOW_ROLE` is the Airflow role the calls run as, such as `Op` or `Admin`. See the [AWS documentation](https://docs.aws.amazon.com/mwaa/latest/userguide/access-mwaa-apache-airflow-rest-api.html).
 
-`InvokeRestApi` only reaches the Airflow REST API under `base_path`. On Airflow 3 roles and users are served by the auth manager API, so `airflow_role`, `airflow_user` and `airflow_user_roles` do not work with `mwaa_environment_name` and fail at plan time. Manage them through a second, [aliased](https://developer.hashicorp.com/terraform/language/providers/configuration#alias-multiple-provider-configurations) provider with `base_endpoint` and `oauth2_token`.
+`InvokeRestApi` only reaches the Airflow REST API under `base_path`. On Airflow 3 roles and users are served by the auth manager API, so `airflow_role`, `airflow_user` and `airflow_user_roles` do not work with `mwaa_environment_name` and fail at plan time. Manage them through a second, [aliased](https://developer.hashicorp.com/terraform/language/providers/configuration#alias-multiple-provider-configurations) provider with `base_endpoint` and `oauth2_token`, as below.
+
+#### Roles and users on MWAA with Airflow 3
+
+`aws mwaa create-web-login-token` returns a login token that expires after 60 seconds. Airflow does not accept it as an API token: POST it to `/pluginsv2/aws_mwaa/login`, which sets a `_token` cookie with a JWT valid for 12 hours. The example below does this in an `external` data source. It needs `bash`, the AWS CLI, `curl` and `jq` where Terraform runs, and the AWS identity needs `airflow:CreateWebLoginToken`. The JWT is stored in the Terraform state, like every data source result.
+
+```terraform
+data "external" "mwaa_token" {
+  program = ["bash", "-c", <<-EOT
+    set -euo pipefail
+    read -r host web_token < <(
+      aws mwaa create-web-login-token --name my-mwaa-environment --region us-east-1 \
+        --query '[WebServerHostname, WebToken]' --output text
+    )
+    token=$(
+      curl -sS --fail -o /dev/null -c - --data-urlencode "token=$web_token" \
+        "https://$host/pluginsv2/aws_mwaa/login" | awk '$6 == "_token" { print $7 }'
+    )
+    jq -n --arg host "$host" --arg token "$token" '{host: $host, token: $token}'
+  EOT
+  ]
+}
+
+provider "airflow" {
+  alias         = "token"
+  base_endpoint = "https://${data.external.mwaa_token.result.host}"
+  oauth2_token  = data.external.mwaa_token.result.token
+  base_path     = "/api/v2"
+}
+
+resource "airflow_role" "example" {
+  provider = airflow.token
+  name     = "example"
+  action {
+    action   = "can_read"
+    resource = "Website"
+  }
+}
+```
 
 ### Airflow V3 (API v2)
 
