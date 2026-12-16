@@ -31,6 +31,9 @@ type ProviderConfig struct {
 	AuthContext          context.Context
 	// AuthManagerAuthContext carries the credentials for AuthManagerApiClient.
 	AuthManagerAuthContext context.Context
+	// AuthManagerError is set when this configuration cannot reach the auth
+	// manager API, and says why.
+	AuthManagerError string
 }
 
 // DefaultTimeout bounds each API request so an unresponsive endpoint cannot

@@ -3,12 +3,12 @@
 page_title: "airflow_role Resource - airflow"
 subcategory: ""
 description: |-
-  Provides an Airflow role. On Airflow 3, set the provider auth_manager_base_path (e.g. /auth/fab/v1). The FAB auth manager grants every custom role can_read on Website (homepage access); it is not reported as drift unless you configure it.
+  Provides an Airflow role. On Airflow 3, set the provider auth_manager_base_path (e.g. /auth/fab/v1). The FAB auth manager grants every custom role can_read on Website (homepage access); it is not reported as drift unless you configure it. It does not work with the provider mwaa_environment_name on Airflow 3: MWAA InvokeRestApi does not reach the auth manager API.
 ---
 
 # airflow_role (Resource)
 
-Provides an Airflow role. On Airflow 3, set the provider `auth_manager_base_path` (e.g. `/auth/fab/v1`). The FAB auth manager grants every custom role `can_read` on `Website` (homepage access); it is not reported as drift unless you configure it.
+Provides an Airflow role. On Airflow 3, set the provider `auth_manager_base_path` (e.g. `/auth/fab/v1`). The FAB auth manager grants every custom role `can_read` on `Website` (homepage access); it is not reported as drift unless you configure it. It does not work with the provider `mwaa_environment_name` on Airflow 3: MWAA `InvokeRestApi` does not reach the auth manager API.
 
 ## Example Usage
 

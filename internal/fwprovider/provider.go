@@ -14,6 +14,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework-validators/providervalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/list"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	fwprovider "github.com/hashicorp/terraform-plugin-framework/provider"
@@ -236,6 +237,15 @@ func (p *airflowProvider) Configure(ctx context.Context, req fwprovider.Configur
 	}
 
 	setProviderData(resp, cfg)
+}
+
+// authManagerDiagnostics fails the role and user resources at plan time when
+// the provider configuration cannot reach the auth manager API.
+func authManagerDiagnostics(cfg client.ProviderConfig) diag.Diagnostics {
+	if cfg.AuthManagerError == "" {
+		return nil
+	}
+	return diag.Diagnostics{diag.NewErrorDiagnostic("Auth manager API not reachable", cfg.AuthManagerError)}
 }
 
 func setProviderData(resp *fwprovider.ConfigureResponse, cfg client.ProviderConfig) {

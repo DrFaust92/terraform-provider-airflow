@@ -152,3 +152,15 @@ func TestMWAATransport_outsideBasePath(t *testing.T) {
 		t.Error("the transport called InvokeRestApi for a path outside the base path")
 	}
 }
+
+func TestNewMWAAProviderConfig_authManagerError(t *testing.T) {
+	for basePath, wantError := range map[string]bool{"/api/v2": true, "/api/v1": false} {
+		cfg, err := newMWAAProviderConfig(&fakeMWAA{}, "my-env", basePath, time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := cfg.AuthManagerError != ""; got != wantError {
+			t.Errorf("base_path %s: AuthManagerError set = %v, want %v", basePath, got, wantError)
+		}
+	}
+}

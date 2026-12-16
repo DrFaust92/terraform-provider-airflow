@@ -46,7 +46,7 @@ func (r *userRolesResource) Metadata(_ context.Context, req resource.MetadataReq
 
 func (r *userRolesResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "Provides an Airflow user roles management. On Airflow 3, set the provider `auth_manager_base_path` (e.g. `/auth/fab/v1`).",
+		MarkdownDescription: "Provides an Airflow user roles management. On Airflow 3, set the provider `auth_manager_base_path` (e.g. `/auth/fab/v1`). It does not work with the provider `mwaa_environment_name` on Airflow 3: MWAA `InvokeRestApi` does not reach the auth manager API.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				MarkdownDescription: "The username.",
@@ -89,6 +89,7 @@ func (r *userRolesResource) Configure(_ context.Context, req resource.ConfigureR
 	}
 
 	r.config = cfg
+	resp.Diagnostics.Append(authManagerDiagnostics(cfg)...)
 }
 
 func (r *userRolesResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {

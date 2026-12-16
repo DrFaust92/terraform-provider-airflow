@@ -97,3 +97,70 @@ data "airflow_variable" "v" {
 		})
 	}
 }
+
+// On Airflow 3 the role and user resources fail at plan time in MWAA mode;
+// on Airflow 2 the auth manager API is the core API and they plan.
+func TestProvider_mwaaAuthManager(t *testing.T) {
+	t.Setenv("AWS_CONFIG_FILE", t.TempDir()+"/config")
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", t.TempDir()+"/credentials")
+	t.Setenv("AWS_PROFILE", "")
+	t.Setenv("AIRFLOW_BASE_ENDPOINT", "")
+
+	config := func(basePath, resource string) string {
+		return `
+provider "airflow" {
+  mwaa_environment_name = "env"
+  mwaa_region           = "eu-west-1"
+  base_path             = "` + basePath + `"
+}
+` + resource
+	}
+	resources := map[string]string{
+		"role": `
+resource "airflow_role" "r" {
+  name = "r"
+  action {
+    action   = "can_read"
+    resource = "Website"
+  }
+}
+`,
+		"user": `
+resource "airflow_user" "u" {
+  username   = "u"
+  email      = "u@example.com"
+  first_name = "u"
+  last_name  = "u"
+  password   = "secret"
+  roles      = ["Viewer"]
+}
+`,
+		"user roles": `
+resource "airflow_user_roles" "u" {
+  username = "u"
+  roles    = ["Viewer"]
+}
+`,
+	}
+	for name, resourceConfig := range resources {
+		t.Run(name+" on Airflow 3", func(t *testing.T) {
+			resource.UnitTest(t, resource.TestCase{
+				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+				Steps: []resource.TestStep{{
+					Config:      config("/api/v2", resourceConfig),
+					ExpectError: regexp.MustCompile(`Auth manager API not reachable`),
+				}},
+			})
+		})
+	}
+	t.Run("role on Airflow 2", func(t *testing.T) {
+		resource.UnitTest(t, resource.TestCase{
+			ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+			Steps: []resource.TestStep{{
+				Config:             config("/api/v1", resources["role"]),
+				PlanOnly:           true,
+				ExpectNonEmptyPlan: true,
+			}},
+		})
+	})
+}

@@ -52,7 +52,7 @@ func (r *roleResource) Metadata(_ context.Context, req resource.MetadataRequest,
 
 func (r *roleResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "Provides an Airflow role. On Airflow 3, set the provider `auth_manager_base_path` (e.g. `/auth/fab/v1`). The FAB auth manager grants every custom role `can_read` on `Website` (homepage access); it is not reported as drift unless you configure it.",
+		MarkdownDescription: "Provides an Airflow role. On Airflow 3, set the provider `auth_manager_base_path` (e.g. `/auth/fab/v1`). The FAB auth manager grants every custom role `can_read` on `Website` (homepage access); it is not reported as drift unless you configure it. It does not work with the provider `mwaa_environment_name` on Airflow 3: MWAA `InvokeRestApi` does not reach the auth manager API.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				MarkdownDescription: "The role name.",
@@ -107,6 +107,7 @@ func (r *roleResource) Configure(_ context.Context, req resource.ConfigureReques
 	}
 
 	r.config = cfg
+	resp.Diagnostics.Append(authManagerDiagnostics(cfg)...)
 }
 
 func (r *roleResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {

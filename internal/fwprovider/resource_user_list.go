@@ -47,6 +47,7 @@ func (r *userListResource) Configure(_ context.Context, req resource.ConfigureRe
 		return
 	}
 	r.config = cfg
+	resp.Diagnostics.Append(authManagerDiagnostics(cfg)...)
 }
 
 func (r *userListResource) List(ctx context.Context, req list.ListRequest, stream *list.ListResultsStream) {

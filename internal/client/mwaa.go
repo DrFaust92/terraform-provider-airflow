@@ -58,7 +58,14 @@ func NewMWAAProviderConfig(ctx context.Context, environmentName, region, basePat
 
 func newMWAAProviderConfig(api mwaaAPI, environmentName, basePath string, timeout time.Duration) (ProviderConfig, error) {
 	transport := &mwaaTransport{api: api, environmentName: environmentName, basePath: strings.TrimSuffix(basePath, "/")}
-	return NewProviderConfig(mwaaEndpoint, "", "", "", false, basePath, "", "", false, HTTPOptions{Timeout: timeout, transport: transport})
+	cfg, err := NewProviderConfig(mwaaEndpoint, "", "", "", false, basePath, "", "", false, HTTPOptions{Timeout: timeout, transport: transport})
+	if err != nil {
+		return ProviderConfig{}, err
+	}
+	if cfg.AuthManagerApiClient != cfg.ApiClient {
+		cfg.AuthManagerError = "MWAA InvokeRestApi does not reach the auth manager API, which serves roles and users on Airflow 3. Manage them through a provider configured with base_endpoint and oauth2_token."
+	}
+	return cfg, nil
 }
 
 func (t *mwaaTransport) RoundTrip(req *http.Request) (*http.Response, error) {
