@@ -12,6 +12,7 @@ import (
 
 	"github.com/drfaust92/terraform-provider-airflow/internal/client"
 	"github.com/hashicorp/terraform-plugin-framework-validators/providervalidator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/list"
 	"github.com/hashicorp/terraform-plugin-framework/path"
@@ -105,6 +106,28 @@ func (p *airflowProvider) Schema(_ context.Context, _ fwprovider.SchemaRequest, 
 				Description: "Timeout of each API request, as a duration such as `30s` or `5m`. Can also be set with the `AIRFLOW_TIMEOUT` environment variable. Defaults to `2m`.",
 				Validators:  []validator.String{durationValidator{}},
 			},
+			"mwaa_environment_name": schema.StringAttribute{
+				Optional:    true,
+				Description: "Name of an Amazon MWAA environment. The provider then calls the Airflow REST API through the MWAA `InvokeRestApi` action with AWS credentials from the default chain, in place of `base_endpoint` and an Airflow login. Can also be set with the `AIRFLOW_MWAA_ENVIRONMENT_NAME` environment variable.",
+				Validators: []validator.String{stringvalidator.ConflictsWith(
+					path.MatchRoot("base_endpoint"),
+					path.MatchRoot("oauth2_token"),
+					path.MatchRoot("username"),
+					path.MatchRoot("password"),
+					path.MatchRoot("session_cookie"),
+					path.MatchRoot("disable_ssl_verification"),
+					path.MatchRoot("ca_certificate"),
+					path.MatchRoot("client_certificate"),
+					path.MatchRoot("client_key"),
+					path.MatchRoot("auth_manager_base_path"),
+					path.MatchRoot("auth_manager_basic_auth"),
+				)},
+			},
+			"mwaa_region": schema.StringAttribute{
+				Optional:    true,
+				Description: "AWS region of the MWAA environment. Defaults to the region of the AWS default chain, such as `AWS_REGION`.",
+				Validators:  []validator.String{stringvalidator.AlsoRequires(path.MatchRoot("mwaa_environment_name"))},
+			},
 			"session_cookie": schema.StringAttribute{
 				Optional:    true,
 				Sensitive:   true,
@@ -128,6 +151,8 @@ type airflowProviderModel struct {
 	ClientCertificate      types.String `tfsdk:"client_certificate"`
 	ClientKey              types.String `tfsdk:"client_key"`
 	Timeout                types.String `tfsdk:"timeout"`
+	MWAAEnvironmentName    types.String `tfsdk:"mwaa_environment_name"`
+	MWAARegion             types.String `tfsdk:"mwaa_region"`
 }
 
 // ConfigValidators checks the provider configuration at plan time.
@@ -137,7 +162,7 @@ func (p *airflowProvider) ConfigValidators(context.Context) []fwprovider.ConfigV
 	}
 }
 
-func (p *airflowProvider) Configure(_ context.Context, req fwprovider.ConfigureRequest, resp *fwprovider.ConfigureResponse) {
+func (p *airflowProvider) Configure(ctx context.Context, req fwprovider.ConfigureRequest, resp *fwprovider.ConfigureResponse) {
 	var config airflowProviderModel
 	resp.Diagnostics.Append(req.Config.Get(context.Background(), &config)...)
 	if resp.Diagnostics.HasError() {
@@ -170,11 +195,25 @@ func (p *airflowProvider) Configure(_ context.Context, req fwprovider.ConfigureR
 		httpOpts.Timeout = d
 	}
 
+	if mwaaEnvironmentName := stringOrEnv(config.MWAAEnvironmentName, "AIRFLOW_MWAA_ENVIRONMENT_NAME", ""); mwaaEnvironmentName != "" {
+		if endpoint != "" {
+			resp.Diagnostics.AddAttributeError(path.Root("mwaa_environment_name"), "Conflicting Airflow API endpoints", "Set either base_endpoint (or AIRFLOW_BASE_ENDPOINT) or mwaa_environment_name (or AIRFLOW_MWAA_ENVIRONMENT_NAME), not both.")
+			return
+		}
+		cfg, err := client.NewMWAAProviderConfig(ctx, mwaaEnvironmentName, config.MWAARegion.ValueString(), basePath, httpOpts.Timeout)
+		if err != nil {
+			resp.Diagnostics.AddError("Unable to configure the MWAA client", err.Error())
+			return
+		}
+		setProviderData(resp, cfg)
+		return
+	}
+
 	if endpoint == "" {
 		resp.Diagnostics.AddAttributeError(
 			path.Root("base_endpoint"),
 			"Missing Airflow API endpoint",
-			"The provider requires base_endpoint to be set, either in the configuration or via the AIRFLOW_BASE_ENDPOINT environment variable.",
+			"The provider requires base_endpoint to be set, either in the configuration or via the AIRFLOW_BASE_ENDPOINT environment variable, or mwaa_environment_name for an Amazon MWAA environment.",
 		)
 		return
 	}
@@ -185,6 +224,10 @@ func (p *airflowProvider) Configure(_ context.Context, req fwprovider.ConfigureR
 		return
 	}
 
+	setProviderData(resp, cfg)
+}
+
+func setProviderData(resp *fwprovider.ConfigureResponse, cfg client.ProviderConfig) {
 	resp.ResourceData = cfg
 	resp.DataSourceData = cfg
 	// List resources receive their provider data from a separate field; without

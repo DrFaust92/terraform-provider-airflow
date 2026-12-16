@@ -17,6 +17,7 @@ func TestProvider_invalidSettings(t *testing.T) {
 		"ca_certificate is a path":       {`ca_certificate = "/etc/ssl/ca.pem"`, `Invalid PEM certificate`},
 		"timeout format":                 {`timeout = "soon"`, `Invalid duration`},
 		"timeout not positive":           {`timeout = "0s"`, `Invalid duration`},
+		"mwaa with base_endpoint":        {`mwaa_environment_name = "env"`, `Invalid Attribute Combination`},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -27,6 +28,50 @@ func TestProvider_invalidSettings(t *testing.T) {
 						Config: `
 provider "airflow" {
   base_endpoint = "http://127.0.0.1:1"
+  ` + tc.settings + `
+}
+
+data "airflow_variable" "v" {
+  key = "x"
+}
+`,
+						ExpectError: regexp.MustCompile(tc.want),
+					},
+				},
+			})
+		})
+	}
+}
+
+// An MWAA environment fails before any AWS call when it meets an endpoint
+// from the environment or has no region.
+func TestProvider_invalidMWAASettings(t *testing.T) {
+	t.Setenv("AWS_CONFIG_FILE", t.TempDir()+"/config")
+	t.Setenv("AWS_REGION", "")
+	t.Setenv("AWS_DEFAULT_REGION", "")
+	t.Setenv("AWS_PROFILE", "")
+
+	cases := map[string]struct {
+		env      map[string]string
+		settings string
+		want     string
+	}{
+		"endpoint from the environment": {map[string]string{"AIRFLOW_BASE_ENDPOINT": "http://127.0.0.1:1"}, `mwaa_environment_name = "env"`, `Conflicting Airflow API endpoints`},
+		"no region":                     {map[string]string{"AIRFLOW_MWAA_ENVIRONMENT_NAME": "env"}, ``, `no AWS region`},
+		"region without environment":    {nil, `base_endpoint = "http://127.0.0.1:1"` + "\n" + `mwaa_region = "eu-west-1"`, `Invalid Attribute Combination`},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("AIRFLOW_BASE_ENDPOINT", "")
+			for k, v := range tc.env {
+				t.Setenv(k, v)
+			}
+			resource.UnitTest(t, resource.TestCase{
+				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+				Steps: []resource.TestStep{
+					{
+						Config: `
+provider "airflow" {
   ` + tc.settings + `
 }
 

@@ -47,12 +47,23 @@ type HTTPOptions struct {
 	// authentication; set both or neither.
 	ClientCertificate string
 	ClientKey         string
+
+	// transport replaces the TLS transport, and with it every TLS setting.
+	transport http.RoundTripper
 }
 
 // newHTTPClient returns the client for the Airflow API. It starts from a
 // clone of http.DefaultTransport, so HTTPS_PROXY, HTTP_PROXY and NO_PROXY are
 // honoured with every TLS setting.
 func newHTTPClient(disableSSL bool, opts HTTPOptions) (*http.Client, error) {
+	timeout := opts.Timeout
+	if timeout <= 0 {
+		timeout = DefaultTimeout
+	}
+	if opts.transport != nil {
+		return &http.Client{Transport: opts.transport, Timeout: timeout}, nil
+	}
+
 	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: disableSSL} //nolint:gosec // opt-in via disable_ssl_verification
 
 	if opts.CACertificate != "" {
@@ -77,10 +88,6 @@ func newHTTPClient(disableSSL bool, opts HTTPOptions) (*http.Client, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = tlsConfig
 
-	timeout := opts.Timeout
-	if timeout <= 0 {
-		timeout = DefaultTimeout
-	}
 	return &http.Client{Transport: transport, Timeout: timeout}, nil
 }
 
