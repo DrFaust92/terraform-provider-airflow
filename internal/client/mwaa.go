@@ -110,7 +110,7 @@ func (t *mwaaTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	if status == nil {
-		return nil, fmt.Errorf("MWAA InvokeRestApi returned no Airflow status code: %w", err)
+		return nil, errors.New("MWAA InvokeRestApi returned no Airflow status code")
 	}
 
 	var body []byte

@@ -115,18 +115,15 @@ func (p *airflowProvider) Schema(_ context.Context, _ fwprovider.SchemaRequest, 
 					path.MatchRoot("username"),
 					path.MatchRoot("password"),
 					path.MatchRoot("session_cookie"),
-					path.MatchRoot("disable_ssl_verification"),
 					path.MatchRoot("ca_certificate"),
 					path.MatchRoot("client_certificate"),
 					path.MatchRoot("client_key"),
 					path.MatchRoot("auth_manager_base_path"),
-					path.MatchRoot("auth_manager_basic_auth"),
 				)},
 			},
 			"mwaa_region": schema.StringAttribute{
 				Optional:    true,
 				Description: "AWS region of the MWAA environment. Defaults to the region of the AWS default chain, such as `AWS_REGION`.",
-				Validators:  []validator.String{stringvalidator.AlsoRequires(path.MatchRoot("mwaa_environment_name"))},
 			},
 			"session_cookie": schema.StringAttribute{
 				Optional:    true,
@@ -206,6 +203,11 @@ func (p *airflowProvider) Configure(ctx context.Context, req fwprovider.Configur
 			return
 		}
 		setProviderData(resp, cfg)
+		return
+	}
+
+	if !config.MWAARegion.IsNull() {
+		resp.Diagnostics.AddAttributeError(path.Root("mwaa_region"), "mwaa_region without an MWAA environment", "mwaa_region needs mwaa_environment_name or AIRFLOW_MWAA_ENVIRONMENT_NAME.")
 		return
 	}
 
