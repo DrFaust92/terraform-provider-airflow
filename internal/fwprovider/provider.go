@@ -192,11 +192,20 @@ func (p *airflowProvider) Configure(ctx context.Context, req fwprovider.Configur
 		httpOpts.Timeout = d
 	}
 
-	if mwaaEnvironmentName := stringOrEnv(config.MWAAEnvironmentName, "AIRFLOW_MWAA_ENVIRONMENT_NAME", ""); mwaaEnvironmentName != "" {
-		if endpoint != "" {
-			resp.Diagnostics.AddAttributeError(path.Root("mwaa_environment_name"), "Conflicting Airflow API endpoints", "Set either base_endpoint (or AIRFLOW_BASE_ENDPOINT) or mwaa_environment_name (or AIRFLOW_MWAA_ENVIRONMENT_NAME), not both.")
-			return
-		}
+	// A value in the configuration beats both environment variables, so
+	// base_endpoint and mwaa_environment_name each override the other's
+	// variable; only the two variables together conflict.
+	mwaaEnvironmentName := stringOrEnv(config.MWAAEnvironmentName, "AIRFLOW_MWAA_ENVIRONMENT_NAME", "")
+	switch {
+	case !config.MWAAEnvironmentName.IsNull():
+	case !config.BaseEndpoint.IsNull():
+		mwaaEnvironmentName = ""
+	case mwaaEnvironmentName != "" && endpoint != "":
+		resp.Diagnostics.AddError("Conflicting Airflow API endpoints", "AIRFLOW_BASE_ENDPOINT and AIRFLOW_MWAA_ENVIRONMENT_NAME are both set: set only one, or set base_endpoint or mwaa_environment_name in the provider configuration.")
+		return
+	}
+
+	if mwaaEnvironmentName != "" {
 		cfg, err := client.NewMWAAProviderConfig(ctx, mwaaEnvironmentName, config.MWAARegion.ValueString(), basePath, httpOpts.Timeout)
 		if err != nil {
 			resp.Diagnostics.AddError("Unable to configure the MWAA client", err.Error())

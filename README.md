@@ -147,7 +147,7 @@ curl -X POST https://airflow-server.net/auth/token \
 - `password` - (Optional) The password to use for API basic authentication. **Conflicts with oauth2_token**
 - `disable_ssl_verification` - (Optional) Disable SSL verification. Default is `false`
 - `base_path` - (Optional) Base path for the Airflow API. Default is `/api/v1`. pass `/api/v2` for Airflow v3 (API v2).
-- `mwaa_environment_name` - (Optional) Name of an AWS MWAA environment to call through `InvokeRestApi` with AWS credentials. **Conflicts with base_endpoint and the other authentication and TLS arguments**
+- `mwaa_environment_name` - (Optional) Name of an AWS MWAA environment to call through `InvokeRestApi` with AWS credentials. **Conflicts with base_endpoint, oauth2_token, username, password, session_cookie, ca_certificate, client_certificate, client_key and auth_manager_base_path**
 - `mwaa_region` - (Optional) AWS region of the MWAA environment. Defaults to the AWS region of the default chain.
 
 ## Running Acceptence Tests

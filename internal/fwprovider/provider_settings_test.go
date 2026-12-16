@@ -54,13 +54,19 @@ func TestProvider_mwaaSettings(t *testing.T) {
 	t.Setenv("AWS_ACCESS_KEY_ID", "")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "")
 	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
+	t.Setenv("AWS_CONTAINER_CREDENTIALS_FULL_URI", "")
+	t.Setenv("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "")
+	t.Setenv("AWS_WEB_IDENTITY_TOKEN_FILE", "")
+	t.Setenv("AWS_ROLE_ARN", "")
 
 	cases := map[string]struct {
 		env      map[string]string
 		settings string
 		want     string
 	}{
-		"endpoint from the environment":                {map[string]string{"AIRFLOW_BASE_ENDPOINT": "http://127.0.0.1:1"}, `mwaa_environment_name = "env"`, `Conflicting Airflow API endpoints`},
+		"both from the environment":                    {map[string]string{"AIRFLOW_BASE_ENDPOINT": "http://127.0.0.1:1", "AIRFLOW_MWAA_ENVIRONMENT_NAME": "env"}, `mwaa_region = "eu-west-1"`, `Conflicting Airflow API endpoints`},
+		"environment name in the configuration":        {map[string]string{"AIRFLOW_BASE_ENDPOINT": "http://127.0.0.1:1"}, `mwaa_environment_name = "env"` + "\n" + `mwaa_region = "eu-west-1"`, `credentials`},
+		"endpoint in the configuration":                {map[string]string{"AIRFLOW_MWAA_ENVIRONMENT_NAME": "env"}, `base_endpoint = "http://127.0.0.1:1"`, `connection refused`},
 		"no region":                                    {map[string]string{"AIRFLOW_MWAA_ENVIRONMENT_NAME": "env"}, ``, `no AWS region`},
 		"region with environment from the environment": {map[string]string{"AIRFLOW_MWAA_ENVIRONMENT_NAME": "env"}, `mwaa_region = "eu-west-1"`, `credentials`},
 		"region without environment":                   {nil, `base_endpoint = "http://127.0.0.1:1"` + "\n" + `mwaa_region = "eu-west-1"`, `mwaa_region needs mwaa_environment_name`},
