@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/tfversion"
 )
 
 // Invalid TLS and timeout settings fail before the provider connects.
@@ -148,6 +149,21 @@ resource "airflow_user_roles" "u" {
 				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 				Steps: []resource.TestStep{{
 					Config:      config("/api/v2", resourceConfig),
+					ExpectError: regexp.MustCompile(`Auth manager API not reachable`),
+				}},
+			})
+		})
+	}
+	for _, listType := range []string{"airflow_role", "airflow_user"} {
+		t.Run(listType+" list on Airflow 3", func(t *testing.T) {
+			resource.UnitTest(t, resource.TestCase{
+				TerraformVersionChecks: []tfversion.TerraformVersionCheck{
+					tfversion.SkipBelow(tfversion.Version1_14_0),
+				},
+				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+				Steps: []resource.TestStep{{
+					Query:       true,
+					Config:      config("/api/v2", `list "`+listType+`" "l" { provider = airflow }`),
 					ExpectError: regexp.MustCompile(`Auth manager API not reachable`),
 				}},
 			})
