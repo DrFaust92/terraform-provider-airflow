@@ -117,6 +117,8 @@ provider "airflow" {
 
 Set `mwaa_environment_name` and the provider sends every API call through the MWAA [`InvokeRestApi`](https://docs.aws.amazon.com/mwaa/latest/API/API_InvokeRestApi.html) action. AWS signs each call with credentials from the default chain (environment variables, shared config, SSO, or an instance or task role). No `base_endpoint`, token or login is needed, and it works with private web servers.
 
+MWAA mode has only been tested on Airflow 3.
+
 ```terraform
 provider "airflow" {
   mwaa_environment_name = "my-mwaa-environment"
