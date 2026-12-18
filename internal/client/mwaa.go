@@ -127,6 +127,10 @@ func (t *mwaaTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 	}
 	code := int(*status)
+	// InvokeRestApi returns the Airflow body as a JSON document and no Airflow
+	// response headers. The generated client picks its decoder from
+	// Content-Type, so every response is labelled JSON. An endpoint that
+	// returns another media type needs its own handling here.
 	return &http.Response{
 		Status:        fmt.Sprintf("%d %s", code, http.StatusText(code)),
 		StatusCode:    code,

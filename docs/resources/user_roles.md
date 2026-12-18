@@ -3,12 +3,12 @@
 page_title: "airflow_user_roles Resource - airflow"
 subcategory: ""
 description: |-
-  Provides an Airflow user roles management. On Airflow 3, set the provider auth_manager_base_path (e.g. /auth/fab/v1). It does not work with the provider mwaa_environment_name on Airflow 3: MWAA InvokeRestApi does not reach the auth manager API.
+  Provides an Airflow user roles management. On Airflow 3, set the provider auth_manager_base_path (e.g. /auth/fab/v1).
 ---
 
 # airflow_user_roles (Resource)
 
-Provides an Airflow user roles management. On Airflow 3, set the provider `auth_manager_base_path` (e.g. `/auth/fab/v1`). It does not work with the provider `mwaa_environment_name` on Airflow 3: MWAA `InvokeRestApi` does not reach the auth manager API.
+Provides an Airflow user roles management. On Airflow 3, set the provider `auth_manager_base_path` (e.g. `/auth/fab/v1`).
 
 ## Example Usage
 

@@ -59,7 +59,7 @@ func (r *userResource) Metadata(_ context.Context, req resource.MetadataRequest,
 
 func (r *userResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "Provides an Airflow user. On Airflow 3, set the provider `auth_manager_base_path` (e.g. `/auth/fab/v1`). It does not work with the provider `mwaa_environment_name` on Airflow 3: MWAA `InvokeRestApi` does not reach the auth manager API.",
+		MarkdownDescription: "Provides an Airflow user. On Airflow 3, set the provider `auth_manager_base_path` (e.g. `/auth/fab/v1`).",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				MarkdownDescription: "The username.",
