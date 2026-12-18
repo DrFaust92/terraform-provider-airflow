@@ -176,6 +176,7 @@ func (r *userResource) Configure(_ context.Context, req resource.ConfigureReques
 	}
 
 	r.config = cfg
+	resp.Diagnostics.Append(authManagerDiagnostics(cfg)...)
 }
 
 func (r *userResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {

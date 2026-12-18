@@ -113,6 +113,62 @@ provider "airflow" {
 }
 ```
 
+### AWS MWAA (Managed Workflows for Apache Airflow)
+
+Set `mwaa_environment_name` and the provider sends every API call through the MWAA [`InvokeRestApi`](https://docs.aws.amazon.com/mwaa/latest/API/API_InvokeRestApi.html) action. AWS signs each call with credentials from the default chain (environment variables, shared config, SSO, or an instance or task role). No `base_endpoint`, token or login is needed, and it works with private web servers.
+
+MWAA mode has only been tested on Airflow 3.
+
+```terraform
+provider "airflow" {
+  mwaa_environment_name = "my-mwaa-environment"
+  mwaa_region           = "us-east-1" # optional, defaults to the AWS region of the default chain
+  base_path             = "/api/v2"   # Airflow 3; leave it out for Airflow 2
+}
+```
+
+The AWS identity needs `airflow:InvokeRestApi` on `arn:aws:airflow:REGION:ACCOUNT_ID:role/ENVIRONMENT_NAME/AIRFLOW_ROLE`, where `AIRFLOW_ROLE` is the Airflow role the calls run as, such as `Op` or `Admin`. See the [AWS documentation](https://docs.aws.amazon.com/mwaa/latest/userguide/access-mwaa-apache-airflow-rest-api.html).
+
+`InvokeRestApi` only reaches the Airflow REST API under `base_path`. On Airflow 3 roles and users are served by the auth manager API, so `airflow_role`, `airflow_user` and `airflow_user_roles` do not work with `mwaa_environment_name` and fail at plan time. Manage them through a second, [aliased](https://developer.hashicorp.com/terraform/language/providers/configuration#alias-multiple-provider-configurations) provider with `base_endpoint` and `oauth2_token`, as below.
+
+#### Roles and users on MWAA with Airflow 3
+
+`aws mwaa create-web-login-token` returns a login token that expires after 60 seconds. Airflow does not accept it as an API token: POST it to `/pluginsv2/aws_mwaa/login`, which sets a `_token` cookie with a JWT valid for 12 hours. The example below does this in an `external` data source. It needs `bash`, the AWS CLI, `curl` and `jq` where Terraform runs, and the AWS identity needs `airflow:CreateWebLoginToken`. The JWT is stored in the Terraform state, like every data source result.
+
+```terraform
+data "external" "mwaa_token" {
+  program = ["bash", "-c", <<-EOT
+    set -euo pipefail
+    read -r host web_token < <(
+      aws mwaa create-web-login-token --name my-mwaa-environment --region us-east-1 \
+        --query '[WebServerHostname, WebToken]' --output text
+    )
+    token=$(
+      curl -sS --fail -o /dev/null -c - --data-urlencode "token=$web_token" \
+        "https://$host/pluginsv2/aws_mwaa/login" | awk '$6 == "_token" { print $7 }'
+    )
+    jq -n --arg host "$host" --arg token "$token" '{host: $host, token: $token}'
+  EOT
+  ]
+}
+
+provider "airflow" {
+  alias         = "token"
+  base_endpoint = "https://${data.external.mwaa_token.result.host}"
+  oauth2_token  = data.external.mwaa_token.result.token
+  base_path     = "/api/v2"
+}
+
+resource "airflow_role" "example" {
+  provider = airflow.token
+  name     = "example"
+  action {
+    action   = "can_read"
+    resource = "Website"
+  }
+}
+```
+
 ### Airflow V3 (API v2)
 
 In Airflow v3 (API v2) you cannot use basic auth directly anymore, you have to use OAUTH2 identity token. it can be generated via a user/password for a temporary jwt via:
@@ -154,6 +210,8 @@ provider "airflow" {
 - `client_certificate` (String) PEM-encoded client certificate, for an Airflow API (or a proxy in front of it) that requires TLS client authentication. Set it together with `client_key`, both in the configuration or both in environment variables. Can also be set with the `AIRFLOW_CLIENT_CERTIFICATE` environment variable.
 - `client_key` (String, Sensitive) PEM-encoded private key of `client_certificate`. Can also be set with the `AIRFLOW_CLIENT_KEY` environment variable.
 - `disable_ssl_verification` (Boolean) Disable TLS certificate verification. Prefer `ca_certificate` for a server with a private CA.
+- `mwaa_environment_name` (String) Name of an Amazon MWAA environment. The provider then calls the Airflow REST API through the MWAA `InvokeRestApi` action with AWS credentials from the default chain, in place of `base_endpoint` and an Airflow login. Can also be set with the `AIRFLOW_MWAA_ENVIRONMENT_NAME` environment variable.
+- `mwaa_region` (String) AWS region of the MWAA environment. Defaults to the region of the AWS default chain, such as `AWS_REGION`.
 - `oauth2_token` (String, Sensitive) The oauth to use for API authentication
 - `password` (String, Sensitive) The password to use for API basic authentication
 - `session_cookie` (String, Sensitive) A session cookie value to use for authentication (sent as Cookie: session={value}). Useful for AWS MWAA private environments.
