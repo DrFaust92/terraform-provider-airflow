@@ -50,6 +50,7 @@ func (d *variableDataSource) Schema(_ context.Context, _ datasource.SchemaReques
 			"value": schema.StringAttribute{
 				MarkdownDescription: "The variable value.",
 				Computed:            true,
+				Sensitive:           true,
 			},
 			"description": schema.StringAttribute{
 				MarkdownDescription: "The variable description.",

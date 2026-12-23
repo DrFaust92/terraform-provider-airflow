@@ -18,6 +18,8 @@ func TestProblemDetail(t *testing.T) {
 		{"non-json body", "boom, not json", "boom, not json"},
 		{"empty", "", ""},
 		{"whitespace only", "  \n\t ", ""},
+		{"fastapi validation drops input", `{"detail":[{"type":"missing","loc":["body","conn_type"],"msg":"Field required","input":{"password":"s3cret"}},{"loc":["body","port"],"msg":"Input should be a valid integer","input":"x"}]}`, "body.conn_type: Field required; body.port: Input should be a valid integer"},
+		{"unknown detail shape is not echoed", `{"detail":{"password":"s3cret"}}`, ""},
 	}
 	for _, c := range cases {
 		if got := problemDetail([]byte(c.body)); got != c.want {
