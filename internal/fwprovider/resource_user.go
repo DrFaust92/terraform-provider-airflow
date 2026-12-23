@@ -18,7 +18,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
-	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
@@ -147,31 +146,9 @@ func (r *userResource) ConfigValidators(_ context.Context) []resource.ConfigVali
 	}
 }
 
-// resolvePassword returns the password to send: the configured password if set,
-// otherwise the write-only password_wo value from config.
-func (r *userResource) resolvePassword(ctx context.Context, password types.String, config tfsdk.Config, diags *diag.Diagnostics) string {
-	if !password.IsNull() && password.ValueString() != "" {
-		return password.ValueString()
-	}
-	var pwWO types.String
-	diags.Append(config.GetAttribute(ctx, path.Root("password_wo"), &pwWO)...)
-	if diags.HasError() || pwWO.IsNull() || pwWO.IsUnknown() {
-		return ""
-	}
-	return pwWO.ValueString()
-}
-
 func (r *userResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
-	if req.ProviderData == nil {
-		return
-	}
-
-	cfg, ok := req.ProviderData.(client.ProviderConfig)
+	cfg, ok := providerConfig(req.ProviderData, &resp.Diagnostics)
 	if !ok {
-		resp.Diagnostics.AddError(
-			"Unexpected Resource Configure Type",
-			fmt.Sprintf("Expected client.ProviderConfig, got: %T. Please report this issue to the provider developers.", req.ProviderData),
-		)
 		return
 	}
 
@@ -190,7 +167,7 @@ func (r *userResource) Create(ctx context.Context, req resource.CreateRequest, r
 	firstName := plan.FirstName.ValueString()
 	lastName := plan.LastName.ValueString()
 	username := plan.Username.ValueString()
-	password := r.resolvePassword(ctx, plan.Password, req.Config, &resp.Diagnostics)
+	password := valueOrWriteOnly(ctx, plan.Password, req.Config, "password_wo", &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -264,7 +241,7 @@ func (r *userResource) Update(ctx context.Context, req resource.UpdateRequest, r
 		pw := plan.Password.ValueString()
 		passwordPtr = &pw
 	} else if !plan.PasswordWOVersion.Equal(state.PasswordWOVersion) {
-		if pw := r.resolvePassword(ctx, plan.Password, req.Config, &resp.Diagnostics); pw != "" {
+		if pw := valueOrWriteOnly(ctx, plan.Password, req.Config, "password_wo", &resp.Diagnostics); pw != "" {
 			passwordPtr = &pw
 		}
 	}

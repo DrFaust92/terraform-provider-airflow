@@ -2,7 +2,6 @@ package fwprovider
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 
 	"github.com/apache/airflow-client-go/airflow"
@@ -38,12 +37,8 @@ func (r *connectionListResource) ListResourceConfigSchema(_ context.Context, _ l
 }
 
 func (r *connectionListResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
-	if req.ProviderData == nil {
-		return
-	}
-	cfg, ok := req.ProviderData.(client.ProviderConfig)
+	cfg, ok := providerConfig(req.ProviderData, &resp.Diagnostics)
 	if !ok {
-		resp.Diagnostics.AddError("Unexpected provider data type", fmt.Sprintf("Expected client.ProviderConfig, got: %T.", req.ProviderData))
 		return
 	}
 	r.config = cfg
@@ -81,10 +76,10 @@ func (r *connectionListResource) List(ctx context.Context, req list.ListRequest,
 					ConnectionID: types.StringValue(c.GetConnectionId()),
 					ConnType:     types.StringValue(c.GetConnType()),
 				}
-				setListOptionalString(&m.Description, c.GetDescription())
-				setListOptionalString(&m.Host, c.GetHost())
-				setListOptionalString(&m.Login, c.GetLogin())
-				setListOptionalString(&m.Schema, c.GetSchema())
+				setOptionalString(&m.Description, c.GetDescription())
+				setOptionalString(&m.Host, c.GetHost())
+				setOptionalString(&m.Login, c.GetLogin())
+				setOptionalString(&m.Schema, c.GetSchema())
 				if p := c.GetPort(); p != 0 {
 					m.Port = types.Int64Value(int64(p))
 				}
@@ -95,15 +90,5 @@ func (r *connectionListResource) List(ctx context.Context, req list.ListRequest,
 				return
 			}
 		}
-	}
-}
-
-// setListOptionalString sets an optional string from a list item, leaving it
-// null when the API returns an empty value.
-func setListOptionalString(dst *types.String, v string) {
-	if v != "" {
-		*dst = types.StringValue(v)
-	} else {
-		*dst = types.StringNull()
 	}
 }
