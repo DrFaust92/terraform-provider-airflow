@@ -26,6 +26,19 @@
       "schedule": [
         "before 6am on monday"
       ]
+    },
+    {
+      "description": "A major bump of an indirect Go module changes its import path (/vN), which nothing imports, so the PR can never build; take those only when a direct dependency moves to them",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchDepTypes": [
+        "indirect"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false
     }
   ]
 }
