@@ -52,7 +52,7 @@ func (d *connectionDataSource) Schema(_ context.Context, _ datasource.SchemaRequ
 			"login":         schema.StringAttribute{MarkdownDescription: "The connection login.", Computed: true},
 			"schema":        schema.StringAttribute{MarkdownDescription: "The connection schema.", Computed: true},
 			"port":          schema.Int64Attribute{MarkdownDescription: "The connection port.", Computed: true},
-			"extra":         schema.StringAttribute{MarkdownDescription: "The connection extra field. Secret-like values may be masked by Airflow.", Computed: true},
+			"extra":         schema.StringAttribute{MarkdownDescription: "The connection extra field. Secret-like values may be masked by Airflow.", Computed: true, Sensitive: true},
 			"team_name":     schema.StringAttribute{MarkdownDescription: "Team name (Airflow 3 multi-team deployments).", Computed: true},
 		},
 	}

@@ -381,24 +381,49 @@ func apiErrorDetail(err error) string {
 }
 
 // problemDetail returns the human-readable message from an Airflow error
-// response body. Airflow uses RFC 7807 problem details, so prefer `detail`,
-// then `title`; fall back to the raw body for non-JSON payloads.
+// response body. Airflow 2 uses RFC 7807 problem details, so prefer `detail`,
+// then `title`. Airflow 3 (FastAPI) answers validation errors with `detail` as
+// a list of {loc, msg, input}; only loc and msg are kept, because input echoes
+// the submitted value, which may be a secret. Non-JSON bodies are returned
+// as-is.
 func problemDetail(body []byte) string {
 	body = bytes.TrimSpace(body)
 	if len(body) == 0 {
 		return ""
 	}
 	var problem struct {
-		Detail string `json:"detail"`
-		Title  string `json:"title"`
+		Detail json.RawMessage `json:"detail"`
+		Title  string          `json:"title"`
 	}
-	if json.Unmarshal(body, &problem) == nil {
-		if problem.Detail != "" {
-			return problem.Detail
+	if json.Unmarshal(body, &problem) != nil {
+		return string(body)
+	}
+	var detail string
+	if json.Unmarshal(problem.Detail, &detail) == nil && detail != "" {
+		return detail
+	}
+	var validation []struct {
+		Loc []any  `json:"loc"`
+		Msg string `json:"msg"`
+	}
+	if json.Unmarshal(problem.Detail, &validation) == nil && len(validation) > 0 {
+		msgs := make([]string, 0, len(validation))
+		for _, v := range validation {
+			loc := make([]string, len(v.Loc))
+			for i, l := range v.Loc {
+				loc[i] = fmt.Sprint(l)
+			}
+			msgs = append(msgs, strings.Join(loc, ".")+": "+v.Msg)
 		}
-		if problem.Title != "" {
-			return problem.Title
-		}
+		return strings.Join(msgs, "; ")
+	}
+	if problem.Title != "" {
+		return problem.Title
+	}
+	if len(problem.Detail) > 0 {
+		// A JSON body with an unrecognised detail shape may still echo the
+		// request, so don't return it.
+		return ""
 	}
 	return string(body)
 }

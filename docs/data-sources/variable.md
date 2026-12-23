@@ -30,4 +30,4 @@ data "airflow_variable" "example" {
 - `description` (String) The variable description.
 - `id` (String) The variable key.
 - `team_name` (String) Team name (Airflow 3 multi-team deployments).
-- `value` (String) The variable value.
+- `value` (String, Sensitive) The variable value.

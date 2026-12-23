@@ -1,0 +1,51 @@
+# Copies the Apache Airflow Helm chart versions the integration tests install
+# into this repository owner's GHCR as OCI artifacts
+# (oci://ghcr.io/<owner>/charts/airflow), because archive.apache.org, which
+# serves the older versions, often refuses connections from CI. The tests
+# fall back to the Apache repository while a version is not mirrored.
+#
+# After the first run, make the "charts/airflow" package public (package
+# settings) so pull requests from forks can pull it anonymously.
+name: mirror-airflow-chart
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - .github/workflows/mirror-airflow-chart.yml
+      - .github/workflows/test.yml
+
+permissions: {}
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        # Keep in step with the versions in test.yml.
+        version: ["1.16.0", "1.18.0", "1.22.0"]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Mirror chart
+        env:
+          VERSION: ${{ matrix.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          registry="oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts"
+          if helm show chart "$registry/airflow" --version "$VERSION" >/dev/null 2>&1; then
+            echo "airflow $VERSION is already mirrored"
+            exit 0
+          fi
+          echo "$GH_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          # An empty mirror makes the script fall through to the Apache repository.
+          chart=$(AIRFLOW_CHART_MIRROR=oci://invalid.invalid/airflow \
+            .github/scripts/fetch-airflow-chart.sh "$VERSION" "$RUNNER_TEMP")
+          helm push "$chart" "$registry"
