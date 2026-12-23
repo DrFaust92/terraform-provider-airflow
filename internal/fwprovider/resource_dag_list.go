@@ -2,7 +2,6 @@ package fwprovider
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 
 	"github.com/apache/airflow-client-go/airflow"
@@ -38,12 +37,8 @@ func (r *dagListResource) ListResourceConfigSchema(_ context.Context, _ list.Lis
 }
 
 func (r *dagListResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
-	if req.ProviderData == nil {
-		return
-	}
-	cfg, ok := req.ProviderData.(client.ProviderConfig)
+	cfg, ok := providerConfig(req.ProviderData, &resp.Diagnostics)
 	if !ok {
-		resp.Diagnostics.AddError("Unexpected provider data type", fmt.Sprintf("Expected client.ProviderConfig, got: %T.", req.ProviderData))
 		return
 	}
 	r.config = cfg

@@ -408,3 +408,18 @@ func (durationValidator) ValidateString(_ context.Context, req validator.StringR
 		resp.Diagnostics.AddAttributeError(req.Path, "Invalid duration", "Expected a positive duration such as 30s or 5m.")
 	}
 }
+
+// providerConfig returns the provider's configuration from the ProviderData
+// handed to a resource, data source or list resource's Configure. It returns
+// false when there is none yet (Terraform calls Configure before the provider
+// is configured) or, with an error diagnostic, when the type is unexpected.
+func providerConfig(data any, diags *diag.Diagnostics) (client.ProviderConfig, bool) {
+	if data == nil {
+		return client.ProviderConfig{}, false
+	}
+	cfg, ok := data.(client.ProviderConfig)
+	if !ok {
+		diags.AddError("Unexpected provider data type", fmt.Sprintf("Expected client.ProviderConfig, got: %T. Please report this issue to the provider developers.", data))
+	}
+	return cfg, ok
+}

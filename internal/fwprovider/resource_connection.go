@@ -20,7 +20,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
-	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
@@ -178,16 +177,8 @@ func (r *connectionResource) IdentitySchema(_ context.Context, _ resource.Identi
 }
 
 func (r *connectionResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
-	if req.ProviderData == nil {
-		return
-	}
-
-	cfg, ok := req.ProviderData.(client.ProviderConfig)
+	cfg, ok := providerConfig(req.ProviderData, &resp.Diagnostics)
 	if !ok {
-		resp.Diagnostics.AddError(
-			"Unexpected Resource Configure Type",
-			fmt.Sprintf("Expected client.ProviderConfig, got: %T. Please report this issue to the provider developers.", req.ProviderData),
-		)
 		return
 	}
 
@@ -220,14 +211,14 @@ func (r *connectionResource) Create(ctx context.Context, req resource.CreateRequ
 	if !plan.Port.IsNull() {
 		conn.SetPort(int32(plan.Port.ValueInt64()))
 	}
-	if e := r.resolveExtra(ctx, plan.Extra, req.Config, &resp.Diagnostics); e != "" {
+	if e := valueOrWriteOnly(ctx, plan.Extra, req.Config, "extra_wo", &resp.Diagnostics); e != "" {
 		conn.SetExtra(e)
 	}
 	if !plan.TeamName.IsNull() && !plan.TeamName.IsUnknown() {
 		conn.SetTeamName(plan.TeamName.ValueString())
 	}
 
-	if pw := r.resolvePassword(ctx, plan.Password, req.Config, &resp.Diagnostics); pw != "" {
+	if pw := valueOrWriteOnly(ctx, plan.Password, req.Config, "password_wo", &resp.Diagnostics); pw != "" {
 		conn.SetPassword(pw)
 	}
 	if resp.Diagnostics.HasError() {
@@ -320,7 +311,7 @@ func (r *connectionResource) Update(ctx context.Context, req resource.UpdateRequ
 		// Write-only extra: only re-send on a version bump; otherwise leave the
 		// stored extra untouched (do not clear it).
 		if !plan.ExtraWOVersion.Equal(state.ExtraWOVersion) {
-			if e := r.writeOnlyExtra(ctx, req.Config, &resp.Diagnostics); e != "" {
+			if e := writeOnly(ctx, req.Config, "extra_wo", &resp.Diagnostics); e != "" {
 				conn.SetExtra(e)
 			}
 		}
@@ -334,7 +325,7 @@ func (r *connectionResource) Update(ctx context.Context, req resource.UpdateRequ
 	if !plan.Password.IsNull() && plan.Password.ValueString() != "" {
 		conn.SetPassword(plan.Password.ValueString())
 	} else if !plan.PasswordWOVersion.Equal(state.PasswordWOVersion) {
-		if pw := r.writeOnlyPassword(ctx, req.Config, &resp.Diagnostics); pw != "" {
+		if pw := writeOnly(ctx, req.Config, "password_wo", &resp.Diagnostics); pw != "" {
 			conn.SetPassword(pw)
 		}
 	}
@@ -381,44 +372,6 @@ func (r *connectionResource) Delete(ctx context.Context, req resource.DeleteRequ
 
 func (r *connectionResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
 	resource.ImportStatePassthroughWithIdentity(ctx, path.Root("id"), path.Root("id"), req, resp)
-}
-
-// resolvePassword returns the password to send on create: the configured
-// password if set, otherwise the write-only password_wo value.
-func (r *connectionResource) resolvePassword(ctx context.Context, password types.String, config tfsdk.Config, diags *diag.Diagnostics) string {
-	if !password.IsNull() && password.ValueString() != "" {
-		return password.ValueString()
-	}
-	return r.writeOnlyPassword(ctx, config, diags)
-}
-
-// writeOnlyPassword reads the write-only password_wo attribute from config.
-func (r *connectionResource) writeOnlyPassword(ctx context.Context, config tfsdk.Config, diags *diag.Diagnostics) string {
-	var pwWO types.String
-	diags.Append(config.GetAttribute(ctx, path.Root("password_wo"), &pwWO)...)
-	if diags.HasError() || pwWO.IsNull() || pwWO.IsUnknown() {
-		return ""
-	}
-	return pwWO.ValueString()
-}
-
-// resolveExtra returns the extra to send on create: the configured extra if
-// set, otherwise the write-only extra_wo value.
-func (r *connectionResource) resolveExtra(ctx context.Context, extra types.String, config tfsdk.Config, diags *diag.Diagnostics) string {
-	if !extra.IsNull() && extra.ValueString() != "" {
-		return extra.ValueString()
-	}
-	return r.writeOnlyExtra(ctx, config, diags)
-}
-
-// writeOnlyExtra reads the write-only extra_wo attribute from config.
-func (r *connectionResource) writeOnlyExtra(ctx context.Context, config tfsdk.Config, diags *diag.Diagnostics) string {
-	var eWO types.String
-	diags.Append(config.GetAttribute(ctx, path.Root("extra_wo"), &eWO)...)
-	if diags.HasError() || eWO.IsNull() || eWO.IsUnknown() {
-		return ""
-	}
-	return eWO.ValueString()
 }
 
 // readInto fetches the connection identified by m.ID and populates m. Optional

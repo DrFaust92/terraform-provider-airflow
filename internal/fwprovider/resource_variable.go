@@ -21,7 +21,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
-	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
@@ -126,16 +125,8 @@ func (r *variableResource) IdentitySchema(_ context.Context, _ resource.Identity
 }
 
 func (r *variableResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
-	if req.ProviderData == nil {
-		return
-	}
-
-	cfg, ok := req.ProviderData.(client.ProviderConfig)
+	cfg, ok := providerConfig(req.ProviderData, &resp.Diagnostics)
 	if !ok {
-		resp.Diagnostics.AddError(
-			"Unexpected Resource Configure Type",
-			fmt.Sprintf("Expected client.ProviderConfig, got: %T. Please report this issue to the provider developers.", req.ProviderData),
-		)
 		return
 	}
 
@@ -151,20 +142,6 @@ func (r *variableResource) ConfigValidators(_ context.Context) []resource.Config
 	}
 }
 
-// resolveValue returns the value to send: the configured value if set,
-// otherwise the write-only value_wo value from config.
-func (r *variableResource) resolveValue(ctx context.Context, value types.String, config tfsdk.Config, diags *diag.Diagnostics) string {
-	if !value.IsNull() && value.ValueString() != "" {
-		return value.ValueString()
-	}
-	var vWO types.String
-	diags.Append(config.GetAttribute(ctx, path.Root("value_wo"), &vWO)...)
-	if diags.HasError() || vWO.IsNull() || vWO.IsUnknown() {
-		return ""
-	}
-	return vWO.ValueString()
-}
-
 func (r *variableResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
 	var plan variableResourceModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
@@ -173,7 +150,7 @@ func (r *variableResource) Create(ctx context.Context, req resource.CreateReques
 	}
 
 	key := plan.Key.ValueString()
-	val := r.resolveValue(ctx, plan.Value, req.Config, &resp.Diagnostics)
+	val := valueOrWriteOnly(ctx, plan.Value, req.Config, "value_wo", &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -238,7 +215,7 @@ func (r *variableResource) Update(ctx context.Context, req resource.UpdateReques
 	}
 
 	key := plan.ID.ValueString()
-	val := r.resolveValue(ctx, plan.Value, req.Config, &resp.Diagnostics)
+	val := valueOrWriteOnly(ctx, plan.Value, req.Config, "value_wo", &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
