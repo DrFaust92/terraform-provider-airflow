@@ -50,6 +50,8 @@ jobs:
             --set config.fab.auth_backends=airflow.providers.fab.auth_manager.api.auth.backend.basic_auth \
             --timeout 3m \
             --wait
+          # --wait covers Deployments, not Jobs: the admin user may not exist yet.
+          kubectl wait --for=condition=complete job/airflow-create-user --timeout=5m
 
       - name: Set Airflow environment variable
         run: |
@@ -135,6 +137,8 @@ jobs:
             --set config.api.auth_backend=airflow.api.auth.backend.basic_auth \
             --timeout 3m \
             --wait
+          # --wait covers Deployments, not Jobs: the admin user may not exist yet.
+          kubectl wait --for=condition=complete job/airflow-create-user --timeout=5m
 
       - name: Set Airflow environment variable
         run: |
@@ -222,6 +226,8 @@ jobs:
             --set config.api.auth_backend=airflow.api.auth.backend.basic_auth \
             --timeout 5m \
             --wait
+          # --wait covers Deployments, not Jobs: the admin user may not exist yet.
+          kubectl wait --for=condition=complete job/airflow-create-user --timeout=5m
 
       - name: Set Airflow environment variable
         run: |
