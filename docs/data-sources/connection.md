@@ -29,7 +29,7 @@ data "airflow_connection" "example" {
 
 - `conn_type` (String) The connection type.
 - `description` (String) The connection description.
-- `extra` (String) The connection extra field. Secret-like values may be masked by Airflow.
+- `extra` (String, Sensitive) The connection extra field. Secret-like values may be masked by Airflow.
 - `host` (String) The connection host.
 - `id` (String) The connection ID.
 - `login` (String) The connection login.

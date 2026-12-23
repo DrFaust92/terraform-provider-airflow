@@ -307,9 +307,9 @@ func (r *dagRunResource) waitForRun(ctx context.Context, id string, timeout time
 
 	deadline := time.Now().Add(timeout)
 	for {
-		dagRun, _, err := r.config.ApiClient.DAGRunApi.GetDagRun(r.config.AuthContext, dagID, dagRunID).Execute()
+		dagRun, httpResp, err := r.config.ApiClient.DAGRunApi.GetDagRun(r.config.AuthContext, dagID, dagRunID).Execute()
 		if err != nil {
-			diags.AddError("Failed to poll Airflow DAG run", fmt.Sprintf("failed to get DAG run %q from Airflow: %s", id, err))
+			diags.AddError("Failed to poll Airflow DAG run", clientError("get DAG run", id, httpResp, err))
 			return false
 		}
 

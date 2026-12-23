@@ -9,7 +9,6 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -128,7 +127,6 @@ func NewProviderConfig(endpoint, oauth2Token, username, password string, disable
 	case oauth2Token != "":
 		ctx, authManagerCtx = tokenCtx, tokenCtx
 	case username != "":
-		log.Printf("[DEBUG] Using API Basic Auth")
 		ctx, authManagerCtx = basicCtx, basicCtx
 	}
 
@@ -137,7 +135,6 @@ func NewProviderConfig(endpoint, oauth2Token, username, password string, disable
 	defaultHeaders := map[string]string{}
 	if sessionCookie != "" {
 		defaultHeaders["Cookie"] = fmt.Sprintf("session=%s", sessionCookie)
-		log.Printf("[DEBUG] Using session cookie authentication")
 	}
 
 	newClient := func(apiPath, description string) *airflow.APIClient {
@@ -145,7 +142,6 @@ func NewProviderConfig(endpoint, oauth2Token, username, password string, disable
 			Scheme:        u.Scheme,
 			Host:          u.Host,
 			DefaultHeader: defaultHeaders,
-			Debug:         true,
 			HTTPClient:    httpClient,
 			Servers: airflow.ServerConfigurations{
 				{

@@ -6,8 +6,10 @@ import (
 	"context"
 	"crypto/x509"
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/drfaust92/terraform-provider-airflow/internal/client"
@@ -22,6 +24,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/hashicorp/terraform-plugin-log/tflog"
 )
 
 // defaultBasePath is the default AIRFLOW_API_BASE_PATH.
@@ -162,7 +165,7 @@ func (p *airflowProvider) ConfigValidators(context.Context) []fwprovider.ConfigV
 
 func (p *airflowProvider) Configure(ctx context.Context, req fwprovider.ConfigureRequest, resp *fwprovider.ConfigureResponse) {
 	var config airflowProviderModel
-	resp.Diagnostics.Append(req.Config.Get(context.Background(), &config)...)
+	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -176,7 +179,11 @@ func (p *airflowProvider) Configure(ctx context.Context, req fwprovider.Configur
 	basePath := stringOrEnv(config.BasePath, "AIRFLOW_API_BASE_PATH", defaultBasePath)
 	sessionCookie := stringOrEnv(config.SessionCookie, "AIRFLOW_SESSION_COOKIE", "")
 	authManagerBasePath := stringOrEnv(config.AuthManagerBasePath, "AIRFLOW_AUTH_MANAGER_BASE_PATH", "")
-	authManagerBasicAuth := boolOrEnv(config.AuthManagerBasicAuth, "AIRFLOW_AUTH_MANAGER_BASIC_AUTH")
+	authManagerBasicAuth, err := boolOrEnv(config.AuthManagerBasicAuth, "AIRFLOW_AUTH_MANAGER_BASIC_AUTH")
+	if err != nil {
+		resp.Diagnostics.AddAttributeError(path.Root("auth_manager_basic_auth"), "Invalid AIRFLOW_AUTH_MANAGER_BASIC_AUTH", err.Error())
+		return
+	}
 	disableSSL := config.DisableSSLVerification.ValueBool()
 
 	httpOpts := client.HTTPOptions{
@@ -207,6 +214,7 @@ func (p *airflowProvider) Configure(ctx context.Context, req fwprovider.Configur
 	}
 
 	if mwaaEnvironmentName != "" {
+		tflog.Debug(ctx, "Configuring Airflow provider for Amazon MWAA", map[string]any{"mwaa_environment_name": mwaaEnvironmentName, "base_path": basePath})
 		cfg, err := client.NewMWAAProviderConfig(ctx, mwaaEnvironmentName, config.MWAARegion.ValueString(), basePath, httpOpts.Timeout)
 		if err != nil {
 			resp.Diagnostics.AddError("Unable to configure the MWAA client", err.Error())
@@ -230,6 +238,16 @@ func (p *airflowProvider) Configure(ctx context.Context, req fwprovider.Configur
 		return
 	}
 
+	tflog.Debug(ctx, "Configuring Airflow provider", map[string]any{
+		"base_endpoint":            redactURL(endpoint),
+		"base_path":                basePath,
+		"auth_manager_base_path":   authManagerBasePath,
+		"auth":                     authMode(oauth2Token, username, sessionCookie, authManagerBasicAuth),
+		"ca_certificate":           httpOpts.CACertificate != "",
+		"client_certificate":       httpOpts.ClientCertificate != "",
+		"disable_ssl_verification": disableSSL,
+		"timeout":                  httpOpts.Timeout.String(),
+	})
 	cfg, err := client.NewProviderConfig(endpoint, oauth2Token, username, password, disableSSL, basePath, sessionCookie, authManagerBasePath, authManagerBasicAuth, httpOpts)
 	if err != nil {
 		resp.Diagnostics.AddError("Unable to configure Airflow API client", err.Error())
@@ -237,6 +255,36 @@ func (p *airflowProvider) Configure(ctx context.Context, req fwprovider.Configur
 	}
 
 	setProviderData(resp, cfg)
+}
+
+// redactURL hides any password in a URL's userinfo, for logs.
+func redactURL(s string) string {
+	u, err := url.Parse(s)
+	if err != nil {
+		return "(unparsable URL)"
+	}
+	return u.Redacted()
+}
+
+// authMode names the credentials the provider will send, for debug logs. It
+// never includes the credentials themselves.
+func authMode(oauth2Token, username, sessionCookie string, authManagerBasicAuth bool) string {
+	var modes []string
+	switch {
+	case oauth2Token != "" && username != "" && authManagerBasicAuth:
+		modes = append(modes, "token (core API), basic (auth manager API)")
+	case oauth2Token != "":
+		modes = append(modes, "token")
+	case username != "":
+		modes = append(modes, "basic")
+	}
+	if sessionCookie != "" {
+		modes = append(modes, "session cookie")
+	}
+	if len(modes) == 0 {
+		return "none"
+	}
+	return strings.Join(modes, ", ")
 }
 
 // authManagerDiagnostics fails the role and user resources at plan time when
@@ -293,13 +341,20 @@ func (p *airflowProvider) ListResources(_ context.Context) []func() list.ListRes
 
 // boolOrEnv returns the configured value when known and non-null, otherwise
 // the named environment variable parsed with strconv.ParseBool (false if
-// unset or invalid).
-func boolOrEnv(v types.Bool, envKey string) bool {
+// unset). An invalid variable is an error rather than a silent false.
+func boolOrEnv(v types.Bool, envKey string) (bool, error) {
 	if !v.IsNull() && !v.IsUnknown() {
-		return v.ValueBool()
+		return v.ValueBool(), nil
 	}
-	b, _ := strconv.ParseBool(os.Getenv(envKey))
-	return b
+	env, ok := os.LookupEnv(envKey)
+	if !ok || env == "" {
+		return false, nil
+	}
+	b, err := strconv.ParseBool(env)
+	if err != nil {
+		return false, fmt.Errorf("%s must be true or false, got %q", envKey, env)
+	}
+	return b, nil
 }
 
 // stringOrEnv returns the configured value when known and non-null, otherwise
