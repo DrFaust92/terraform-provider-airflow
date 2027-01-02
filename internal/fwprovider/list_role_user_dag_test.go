@@ -85,7 +85,7 @@ list "airflow_user" "test" {
 
 func TestAccAirflowDag_list(t *testing.T) {
 	// Separate from SKIP_AIRFLOW_DAG_TESTS: needs only a parsed "tutorial"
-	// example DAG, which the Airflow 3.2 CI job provides.
+	// example DAG, which the latest Airflow 3 CI job provides.
 	if os.Getenv("SKIP_AIRFLOW_DAG_LIST_TESTS") == "true" {
 		t.Skip("Skipping Airflow DAG list tests (SKIP_AIRFLOW_DAG_LIST_TESTS)")
 	}
@@ -108,6 +108,8 @@ provider "airflow" {}
 
 list "airflow_dag" "test" {
   provider = airflow
+  # Terraform returns 100 results by default; Airflow 3.4 has more example DAGs.
+  limit = 1000
 }
 `,
 				// The example "tutorial" DAG, also used by the airflow_dag tests.
