@@ -108,6 +108,8 @@ provider "airflow" {}
 
 list "airflow_dag" "test" {
   provider = airflow
+  # Terraform returns 100 results by default; Airflow 3.4 has more example DAGs.
+  limit = 1000
 }
 `,
 				// The example "tutorial" DAG, also used by the airflow_dag tests.
