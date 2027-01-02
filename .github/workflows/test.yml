@@ -115,9 +115,12 @@ jobs:
 
       - name: Install Airflow
         run: |
-          # airflow v3.2 helm chart (FAB auth manager API accepts the JWT)
+          # latest airflow v3 instead of the chart's default 3.2.2 (FAB auth
+          # manager API accepts the JWT)
           chart=$(.github/scripts/fetch-airflow-chart.sh 1.22.0 "$RUNNER_TEMP")
           helm upgrade --install airflow "$chart" \
+            --set airflowVersion=3.4.1 \
+            --set defaultAirflowTag=3.4.1 \
             --set postgresql.image.repository=bitnamilegacy/postgresql \
             --set postgresql.image.tag=16.1.0-debian-11-r15 \
             --set executor=KubernetesExecutor \
