@@ -207,9 +207,12 @@ jobs:
 
       - name: Install Airflow
         run: |
-          # airflow v2 helm chart
+          # airflow v2 helm chart: the last one made for Airflow 2, with the
+          # latest 2.x instead of its default 2.10.5
           chart=$(.github/scripts/fetch-airflow-chart.sh 1.16.0 "$RUNNER_TEMP")
           helm upgrade --install airflow "$chart" \
+            --set airflowVersion=2.11.2 \
+            --set defaultAirflowTag=2.11.2 \
             --set postgresql.image.repository=bitnamilegacy/postgresql \
             --set postgresql.image.tag=16.1.0-debian-11-r15 \
             --set executor=KubernetesExecutor \
