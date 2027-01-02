@@ -2,8 +2,10 @@ package fwprovider
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -37,11 +39,16 @@ type dagRunResource struct {
 }
 
 type dagRunResourceModel struct {
-	ID       types.String   `tfsdk:"id"`
-	DagID    types.String   `tfsdk:"dag_id"`
-	DagRunID types.String   `tfsdk:"dag_run_id"`
-	Conf     types.Map      `tfsdk:"conf"`
-	State    types.String   `tfsdk:"state"`
+	ID       types.String `tfsdk:"id"`
+	DagID    types.String `tfsdk:"dag_id"`
+	DagRunID types.String `tfsdk:"dag_run_id"`
+	Conf     types.Map    `tfsdk:"conf"`
+	State    types.String `tfsdk:"state"`
+
+	BundleVersion types.String `tfsdk:"bundle_version"`
+	DrainDag      types.Bool   `tfsdk:"drain_dag"`
+	PartitionKey  types.String `tfsdk:"partition_key"`
+
 	Timeouts timeouts.Value `tfsdk:"timeouts"`
 }
 
@@ -84,6 +91,28 @@ func (r *dagRunResource) Schema(ctx context.Context, _ resource.SchemaRequest, r
 				PlanModifiers: []planmodifier.Map{
 					mapplanmodifier.RequiresReplace(),
 					mapplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"bundle_version": schema.StringAttribute{
+				MarkdownDescription: "The version of the DAG bundle to run. Defaults to the version Airflow picks. Setting it requires Airflow 3.4 or later.",
+				Optional:            true,
+				Computed:            true,
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.RequiresReplaceIfConfigured(),
+					stringplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"drain_dag": schema.BoolAttribute{
+				MarkdownDescription: "Drain the DAG together with this run: Airflow creates no new scheduled runs and pauses the DAG once its unfinished runs are done. On a paused DAG, this lets its unfinished runs start. Only used when the run is created. Don't combine it with an `airflow_dag` that sets `is_paused = false` for the same DAG. Requires Airflow 3.4 or later.",
+				Optional:            true,
+			},
+			"partition_key": schema.StringAttribute{
+				MarkdownDescription: "The partition key of the run, for partitioned DAGs, in the format its timetable uses (for example `2027-01-01T00:00:00`). Setting it requires Airflow 3.2 or later.",
+				Optional:            true,
+				Computed:            true,
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.RequiresReplaceIfConfigured(),
+					stringplanmodifier.UseStateForUnknown(),
 				},
 			},
 			"state": schema.StringAttribute{
@@ -131,13 +160,32 @@ func (r *dagRunResource) Create(ctx context.Context, req resource.CreateRequest,
 		return
 	}
 
-	res, httpResp, err := r.config.ApiClient.DAGRunApi.PostDagRun(r.config.AuthContext, dagID).DAGRun(dagRun).Execute()
+	if isAPIV2(r.config.ApiClient) {
+		// Airflow 3 rejects a request without it; null is a run without one.
+		dagRun.SetLogicalDateNil()
+	}
+
+	body := dagRunRequest{dagRun: dagRun, extra: map[string]any{}}
+	if !plan.BundleVersion.IsNull() && !plan.BundleVersion.IsUnknown() {
+		body.extra["bundle_version"] = plan.BundleVersion.ValueString()
+	}
+	if !plan.PartitionKey.IsNull() && !plan.PartitionKey.IsUnknown() {
+		body.extra["partition_key"] = plan.PartitionKey.ValueString()
+	}
+	if plan.DrainDag.ValueBool() {
+		body.extra["drain_dag"] = true
+	}
+
+	var res struct {
+		DagRunID string `json:"dag_run_id"`
+	}
+	httpResp, err := sendJSON(r.config.AuthContext, r.config.ApiClient, http.MethodPost, "/dags/"+url.PathEscape(dagID)+"/dagRuns", body, &res)
 	if err != nil {
 		resp.Diagnostics.AddError("Failed to create Airflow DAG run", clientError("create", dagID, httpResp, err))
 		return
 	}
 
-	id := fmt.Sprintf("%s:%s", dagID, res.GetDagRunId())
+	id := fmt.Sprintf("%s:%s", dagID, res.DagRunID)
 	plan.ID = types.StringValue(id)
 
 	if !r.waitForRun(ctx, id, createTimeout, &resp.Diagnostics) {
@@ -178,13 +226,19 @@ func (r *dagRunResource) Read(ctx context.Context, req resource.ReadRequest, res
 	resp.Diagnostics.Append(resp.Identity.Set(ctx, dagRunIdentity(state.ID))...)
 }
 
-// Update is unreachable in practice: every configurable attribute uses
-// RequiresReplace, so any change forces a replace rather than an in-place
-// update. It exists only to satisfy the resource.Resource interface.
+// Update only records drain_dag and timeouts, which matter when the run is
+// created; every other configurable attribute forces a replace. It reads the run
+// because computed attributes missing from an older state are unknown here.
 func (r *dagRunResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
 	var plan dagRunResourceModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
 	if resp.Diagnostics.HasError() {
+		return
+	}
+	if found := r.readInto(ctx, &plan, &resp.Diagnostics); resp.Diagnostics.HasError() {
+		return
+	} else if !found {
+		resp.Diagnostics.AddError("Failed to read Airflow DAG run", fmt.Sprintf("DAG run %q not found", plan.ID.ValueString()))
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
@@ -276,6 +330,18 @@ func (r *dagRunResource) readInto(ctx context.Context, m *dagRunResourceModel, d
 	m.DagRunID = types.StringValue(dagRun.GetDagRunId())
 	m.State = types.StringValue(string(dagRun.GetState()))
 
+	// Null on Airflow versions that don't report them.
+	var extra struct {
+		BundleVersion *string `json:"bundle_version"`
+		PartitionKey  *string `json:"partition_key"`
+	}
+	if err := decodeExtra(httpResp, &extra); err != nil {
+		diags.AddError("Failed to read Airflow DAG run", clientError("read", m.ID.ValueString(), httpResp, err))
+		return false
+	}
+	m.BundleVersion = types.StringPointerValue(extra.BundleVersion)
+	m.PartitionKey = types.StringPointerValue(extra.PartitionKey)
+
 	conf := dagRun.GetConf()
 	confMap := make(map[string]string, len(conf))
 	for k, v := range conf {
@@ -345,6 +411,27 @@ func (r *dagRunResource) expandConf(ctx context.Context, m types.Map, diags *dia
 		conf[k] = v
 	}
 	return conf
+}
+
+// dagRunRequest is a DAG run with fields the generated client doesn't know.
+type dagRunRequest struct {
+	dagRun airflow.DAGRun
+	extra  map[string]any
+}
+
+func (r dagRunRequest) MarshalJSON() ([]byte, error) {
+	data, err := json.Marshal(r.dagRun)
+	if err != nil {
+		return nil, err
+	}
+	fields := map[string]any{}
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return nil, err
+	}
+	for k, v := range r.extra {
+		fields[k] = v
+	}
+	return json.Marshal(fields)
 }
 
 func parseDagRunID(id string) (string, string, error) {

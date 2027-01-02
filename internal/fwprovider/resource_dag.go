@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 
 	"github.com/apache/airflow-client-go/airflow"
 	"github.com/drfaust92/terraform-provider-airflow/internal/client"
@@ -38,6 +39,7 @@ type dagResourceModel struct {
 	DagID       types.String `tfsdk:"dag_id"`
 	Description types.String `tfsdk:"description"`
 	DeleteDag   types.Bool   `tfsdk:"delete_dag"`
+	Drain       types.Bool   `tfsdk:"drain"`
 	FileToken   types.String `tfsdk:"file_token"`
 	Fileloc     types.String `tfsdk:"fileloc"`
 	IsActive    types.Bool   `tfsdk:"is_active"`
@@ -77,6 +79,11 @@ func (r *dagResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 				Optional:            true,
 				Computed:            true,
 				Default:             booldefault.StaticBool(false),
+			},
+			// No default: one would show a change on every existing resource.
+			"drain": schema.BoolAttribute{
+				MarkdownDescription: "With `is_paused = true`, let the DAG's unfinished runs finish before it pauses, instead of pausing it right away. Airflow creates no new scheduled runs meanwhile, and `is_paused` reads as `true`. Has no effect with `is_paused = false`. Requires Airflow 3.4 or later.",
+				Optional:            true,
 			},
 			"file_token": schema.StringAttribute{
 				MarkdownDescription: "The key containing the encrypted path to the file. Encryption and decryption take place only on the server. This prevents the client from reading a non-DAG file.",
@@ -124,7 +131,7 @@ func (r *dagResource) Create(ctx context.Context, req resource.CreateRequest, re
 	}
 
 	plan.ID = types.StringValue(plan.DagID.ValueString())
-	r.apply(ctx, &plan, &resp.Diagnostics)
+	r.apply(&plan, true, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -157,13 +164,14 @@ func (r *dagResource) Read(ctx context.Context, req resource.ReadRequest, resp *
 }
 
 func (r *dagResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	var plan dagResourceModel
+	var plan, state dagResourceModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
 
-	r.apply(ctx, &plan, &resp.Diagnostics)
+	r.apply(&plan, !plan.IsPaused.Equal(state.IsPaused), &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -220,17 +228,50 @@ func (r *dagResource) ImportState(ctx context.Context, req resource.ImportStateR
 	resource.ImportStatePassthroughWithIdentity(ctx, path.Root("id"), path.Root("dag_id"), req, resp)
 }
 
-// apply patches the DAG's is_paused flag and refreshes the model.
-func (r *dagResource) apply(_ context.Context, m *dagResourceModel, diags *diag.Diagnostics) {
+const (
+	dagActive   = "active"
+	dagDraining = "draining"
+)
+
+// apply pauses, drains or unpauses the DAG and refreshes the model. Setting
+// is_paused ends a drain, so one started outside Terraform is left alone unless
+// is_paused itself changes.
+func (r *dagResource) apply(m *dagResourceModel, pauseChanged bool, diags *diag.Diagnostics) {
 	dagID := m.DagID.ValueString()
+	drain := m.IsPaused.ValueBool() && m.Drain.ValueBool()
 
-	dag := *airflow.NewDAG()
-	dag.SetIsPaused(m.IsPaused.ValueBool())
+	setPaused := !drain
+	if drain || (!m.IsPaused.ValueBool() && !pauseChanged) {
+		_, state, httpResp, err := r.getDag(dagID)
+		if err != nil {
+			diags.AddError("Failed to read Airflow DAG", clientError("read", dagID, httpResp, err))
+			return
+		}
+		switch {
+		case drain && state == "":
+			diags.AddAttributeError(path.Root("drain"), "Draining is not supported", "drain requires Airflow 3.4 or later.")
+			return
+		case drain && state == dagActive:
+			body := map[string]string{"scheduling_state": dagDraining}
+			httpResp, err := sendJSON(r.config.AuthContext, r.config.ApiClient, http.MethodPatch, "/dags/"+url.PathEscape(dagID)+"?update_mask=scheduling_state", body, &struct{}{})
+			if err != nil {
+				diags.AddError("Failed to drain Airflow DAG", clientError("drain", dagID, httpResp, err))
+				return
+			}
+		case state == dagDraining:
+			setPaused = false
+		}
+	}
 
-	_, httpResp, err := r.config.ApiClient.DAGApi.PatchDag(r.config.AuthContext, dagID).DAG(dag).Execute()
-	if err != nil {
-		diags.AddError("Failed to update Airflow DAG", clientError("update", dagID, httpResp, err))
-		return
+	if setPaused {
+		dag := *airflow.NewDAG()
+		dag.SetIsPaused(m.IsPaused.ValueBool())
+
+		_, httpResp, err := r.config.ApiClient.DAGApi.PatchDag(r.config.AuthContext, dagID).DAG(dag).Execute()
+		if err != nil {
+			diags.AddError("Failed to update Airflow DAG", clientError("update", dagID, httpResp, err))
+			return
+		}
 	}
 
 	if found := r.readInto(m, diags); diags.HasError() {
@@ -240,13 +281,27 @@ func (r *dagResource) apply(_ context.Context, m *dagResourceModel, diags *diag.
 	}
 }
 
-// readInto fetches the DAG identified by m.ID and populates m (except delete_dag,
-// which is Terraform-only). Returns false (without diagnostics) when the DAG no
+// getDag fetches the DAG and its scheduling state, which is empty before
+// Airflow 3.4.
+func (r *dagResource) getDag(id string) (*airflow.DAG, string, *http.Response, error) {
+	dag, httpResp, err := r.config.ApiClient.DAGApi.GetDag(r.config.AuthContext, id).Execute()
+	if err != nil {
+		return nil, "", httpResp, err
+	}
+	var extra struct {
+		SchedulingState string `json:"scheduling_state"`
+	}
+	err = decodeExtra(httpResp, &extra)
+	return dag, extra.SchedulingState, httpResp, err
+}
+
+// readInto fetches the DAG identified by m.ID and populates m (except delete_dag
+// and drain, which are Terraform-only). Returns false (without diagnostics) when the DAG no
 // longer exists.
 func (r *dagResource) readInto(m *dagResourceModel, diags *diag.Diagnostics) (found bool) {
 	id := m.ID.ValueString()
 
-	dag, httpResp, err := r.config.ApiClient.DAGApi.GetDag(r.config.AuthContext, id).Execute()
+	dag, state, httpResp, err := r.getDag(id)
 	if httpResp != nil && httpResp.StatusCode == http.StatusNotFound {
 		return false
 	}
@@ -256,7 +311,9 @@ func (r *dagResource) readInto(m *dagResourceModel, diags *diag.Diagnostics) (fo
 	}
 
 	m.DagID = types.StringValue(dag.GetDagId())
-	m.IsPaused = types.BoolValue(derefBool(dag.IsPaused.Get()))
+	// A requested drain ends in a paused DAG, so it isn't drift.
+	draining := m.Drain.ValueBool() && state == dagDraining
+	m.IsPaused = types.BoolValue(draining || derefBool(dag.IsPaused.Get()))
 	m.IsActive = types.BoolValue(derefBool(dag.IsActive.Get()))
 	m.IsSubdag = types.BoolValue(dag.GetIsSubdag())
 	m.Description = types.StringValue(derefString(dag.Description.Get()))
