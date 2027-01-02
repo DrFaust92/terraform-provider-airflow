@@ -32,8 +32,11 @@ resource "airflow_dag_run" "example" {
 
 ### Optional
 
+- `bundle_version` (String) The version of the DAG bundle to run. Defaults to the version Airflow picks. Setting it requires Airflow 3.4 or later.
 - `conf` (Map of String) A map describing additional configuration parameters.
 - `dag_run_id` (String) The DAG Run ID. If a value is not passed, a random one will be generated based on execution date.
+- `drain_dag` (Boolean) Drain the DAG together with this run: Airflow creates no new scheduled runs and pauses the DAG once its unfinished runs are done. On a paused DAG, this lets its unfinished runs start. Only used when the run is created. Don't combine it with an `airflow_dag` that sets `is_paused = false` for the same DAG. Requires Airflow 3.4 or later.
+- `partition_key` (String) The partition key of the run, for partitioned DAGs, in the format its timetable uses (for example `2027-01-01T00:00:00`). Setting it requires Airflow 3.2 or later.
 - `timeouts` (Block, Optional) (see [below for nested schema](#nestedblock--timeouts))
 
 ### Read-Only
